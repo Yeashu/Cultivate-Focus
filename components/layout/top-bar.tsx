@@ -4,7 +4,7 @@ import { useState, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import dynamic from "next/dynamic";
-import { LayoutDashboard, Sprout, Timer } from "lucide-react";
+import { History, LayoutDashboard, Sprout, Timer } from "lucide-react";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { OnboardingGuide } from "@/components/tutorial/onboarding-guide";
 import { UserMenu } from "@/components/layout/user-menu";
@@ -38,6 +38,14 @@ export function TopBar() {
         </Link>
 
         <div className="flex items-center gap-2">
+          <Link
+            href="/history"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)]/60 hover:text-[var(--foreground)]"
+            aria-label="History"
+          >
+            <History className="h-4 w-4" />
+          </Link>
+
           <Link
             href="/timer"
             className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)]/60 hover:text-[var(--foreground)]"

@@ -44,6 +44,7 @@ interface FocusContextValue {
   deleteTask: (id: string) => Promise<void>;
   logSession: (payload: LogSessionPayload) => Promise<void>;
   updateSession: (payload: UpdateSessionPayload) => Promise<void>;
+  deleteSession: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -83,7 +84,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated) {
       return;
     }
-    const response = await fetch("/api/sessions?rangeDays=14", {
+    const response = await fetch("/api/sessions?rangeDays=60", {
       cache: "no-store",
     });
     if (!response.ok) {
@@ -378,48 +379,73 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         if (!storageInitialized) {
           loadLocalState();
         }
+        const currentSession = sessions.find((session) => session._id === payload.id);
+        if (!currentSession) {
+          return;
+        }
+
+        const nextDuration =
+          payload.duration !== undefined
+            ? Math.max(1, Math.round(payload.duration))
+            : currentSession.duration;
+        const nextPoints = nextDuration;
+        const nextDate = payload.date ?? currentSession.date;
+        const nextTaskId =
+          payload.taskId !== undefined ? payload.taskId ?? null : currentSession.taskId;
+
+        const oldTaskId = currentSession.taskId;
+        const oldPoints = currentSession.pointsEarned;
+
         setSessions((prev) => {
-          const next = prev.map((session) => {
-            if (session._id !== payload.id) {
-              return session;
-            }
-            const updated: SessionDTO = {
-              ...session,
-              taskId: payload.taskId !== undefined ? payload.taskId ?? null : session.taskId,
-            };
-            return updated;
-          });
+          const next = prev.map((session) =>
+            session._id === payload.id
+              ? {
+                  ...session,
+                  taskId: nextTaskId,
+                  duration: nextDuration,
+                  pointsEarned: nextPoints,
+                  date: nextDate,
+                }
+              : session
+          );
           persistLocalSessions(next);
           return next;
         });
 
-        // If linking to a task, update the task's earned points
-        if (payload.taskId) {
-          const sessionToUpdate = sessions.find(s => s._id === payload.id);
-          if (sessionToUpdate) {
-            setTasks((prev) => {
-              const next = prev.map((task) => {
-                if (task._id !== payload.taskId) {
-                  return task;
-                }
-                const updatedPoints = task.earnedPoints + sessionToUpdate.pointsEarned;
-                const completed = isTaskGoalMet({ ...task, earnedPoints: updatedPoints });
-                return {
-                  ...task,
-                  earnedPoints: updatedPoints,
-                  completed,
-                };
-              });
-              persistLocalTasks(next);
-              return next;
-            });
-          }
-        }
+        setTasks((prev) => {
+          const next = prev.map((task) => {
+            let earnedPoints = task.earnedPoints;
+
+            if (oldTaskId && oldTaskId === nextTaskId && task._id === oldTaskId) {
+              earnedPoints = Math.max(0, earnedPoints + (nextPoints - oldPoints));
+            } else {
+              if (oldTaskId && task._id === oldTaskId) {
+                earnedPoints = Math.max(0, earnedPoints - oldPoints);
+              }
+              if (nextTaskId && task._id === nextTaskId) {
+                earnedPoints = Math.max(0, earnedPoints + nextPoints);
+              }
+            }
+
+            if (earnedPoints === task.earnedPoints) {
+              return task;
+            }
+
+            return {
+              ...task,
+              earnedPoints,
+              completed: isTaskGoalMet({ ...task, earnedPoints }),
+            };
+          });
+          persistLocalTasks(next);
+          return next;
+        });
+
         return;
       }
 
-      const response = await fetch("/api/sessions", {
-        method: "PUT",
+      const response = await fetch(`/api/sessions/${payload.id}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
@@ -430,7 +456,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
         throw new Error(message);
       }
 
-      const data = await readJson<{ session?: SessionDTO; task?: TaskDTO }>(response);
+      const data = await readJson<{ session?: SessionDTO; tasks?: TaskDTO[] }>(response);
       if (data?.session) {
         const updatedSession = data.session;
         setSessions((prev) =>
@@ -439,6 +465,76 @@ export function FocusProvider({ children }: { children: ReactNode }) {
           )
         );
       }
+      if (Array.isArray(data?.tasks) && data.tasks.length > 0) {
+        const updatedTasks = new Map(data.tasks.map((task) => [task._id, task]));
+        setTasks((prev) =>
+          prev.map((existing) => updatedTasks.get(existing._id) ?? existing)
+        );
+      }
+    },
+    [isAuthenticated, loadLocalState, sessions, storageInitialized]
+  );
+
+  const deleteSession = useCallback(
+    async (id: string) => {
+      setError(null);
+
+      if (!isAuthenticated) {
+        if (!storageInitialized) {
+          loadLocalState();
+        }
+
+        const currentSession = sessions.find((session) => session._id === id);
+        if (!currentSession) {
+          return;
+        }
+
+        setSessions((prev) => {
+          const next = prev.filter((session) => session._id !== id);
+          persistLocalSessions(next);
+          return next;
+        });
+
+        if (currentSession.taskId) {
+          setTasks((prev) => {
+            const next = prev.map((task) => {
+              if (task._id !== currentSession.taskId) {
+                return task;
+              }
+              const earnedPoints = Math.max(
+                0,
+                task.earnedPoints - currentSession.pointsEarned
+              );
+              return {
+                ...task,
+                earnedPoints,
+                completed: isTaskGoalMet({ ...task, earnedPoints }),
+              };
+            });
+            persistLocalTasks(next);
+            return next;
+          });
+        }
+        return;
+      }
+
+      const response = await fetch(`/api/sessions/${id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const message = await readErrorMessage(response);
+        setError(message);
+        throw new Error(message);
+      }
+
+      const data = await readJson<{ deletedSessionId?: string; task?: TaskDTO }>(
+        response
+      );
+      const deletedId = data?.deletedSessionId ?? id;
+
+      setSessions((prev) => prev.filter((session) => session._id !== deletedId));
+
       if (data?.task) {
         const updatedTask = data.task;
         setTasks((prev) =>
@@ -519,6 +615,7 @@ export function FocusProvider({ children }: { children: ReactNode }) {
     deleteTask,
     logSession,
     updateSession,
+    deleteSession,
     refresh,
   };
 
@@ -547,6 +644,6 @@ export function useTaskActions() {
 
 /** Session operations (timer) */
 export function useSessionActions() {
-  const { tasks, sessions, logSession, updateSession } = useFocus();
-  return { tasks, sessions, logSession, updateSession };
+  const { tasks, sessions, logSession, updateSession, deleteSession } = useFocus();
+  return { tasks, sessions, logSession, updateSession, deleteSession };
 }

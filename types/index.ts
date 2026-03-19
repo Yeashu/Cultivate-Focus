@@ -94,4 +94,8 @@ export interface UpdateSessionPayload {
   id: string;
   /** Link session to a task retroactively */
   taskId?: string | null;
+  /** Updated session duration in minutes */
+  duration?: number;
+  /** Updated date in YYYY-MM-DD format */
+  date?: string;
 }

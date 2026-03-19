@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import {
@@ -11,7 +10,7 @@ import {
 } from "lucide-react";
 
 import { useFocusData } from "@/context/focus-context";
-import { formatDateLabel, getTodayIso } from "@/lib/dates";
+import { FocusHistoryManager } from "@/components/history/focus-history-manager";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const PlantLifecycle = dynamic(
@@ -74,24 +73,10 @@ function StatValue({
 }
 
 export default function DashboardPage() {
-  const { stats, tasks, sessions, loading, error } = useFocusData();
-  const todayIso = getTodayIso();
+  const { stats, tasks, loading, error } = useFocusData();
 
   const completedTasks = tasks.filter((task) => task.completed).length;
   const activeTasks = tasks.length - completedTasks;
-  
-  // Today's general focus sessions
-  const todayGeneralSessions = sessions.filter(s => s.date === todayIso && !s.taskId);
-  const todayGeneralPoints = todayGeneralSessions.reduce((sum, s) => sum + s.pointsEarned, 0);
-
-  // Top focus tasks
-  const topTasks = useMemo(
-    () => [...tasks]
-      .filter(t => t.earnedPoints > 0)
-      .sort((a, b) => b.earnedPoints - a.earnedPoints)
-      .slice(0, 3),
-    [tasks]
-  );
 
   return (
     <div className="flex flex-col gap-10">
@@ -144,114 +129,11 @@ export default function DashboardPage() {
         <WeeklyTrend data={stats.weekly} />
       </section>
 
-      {/* Today's Activity & Top Tasks */}
-      <section className="grid gap-8 md:grid-cols-2">
-        {/* Today's Sessions */}
-        <div>
-          <h2 className="text-lg font-semibold text-[var(--foreground)]">
-            Today&apos;s Activity
-          </h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            Keep your garden growing with consistent focus.
-          </p>
-          <div className="mt-4 space-y-3">
-            {stats.todaySessions > 0 ? (
-              <motion.div
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                className="flex items-center justify-between rounded-xl bg-[var(--surface-muted)]/40 p-3 text-sm"
-              >
-                <span className="font-medium text-[var(--foreground)]">
-                  {formatDateLabel(todayIso)}
-                </span>
-                <span className="font-semibold text-[var(--focus)]">
-                  {stats.todayPoints} FP earned
-                </span>
-              </motion.div>
-            ) : null}
-            
-            {todayGeneralSessions.length > 0 && (
-              <motion.div
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.1 }}
-                className="flex items-center justify-between rounded-xl bg-[var(--focus-soft)]/20 p-3 text-sm"
-              >
-                <span className="flex items-center gap-2 font-medium text-[var(--foreground)]">
-                  <Leaf className="h-4 w-4 text-[var(--focus)]" />
-                  General Focus
-                </span>
-                <span className="text-[var(--focus)]">
-                  {todayGeneralSessions.length} session{todayGeneralSessions.length > 1 ? "s" : ""} · {todayGeneralPoints} FP
-                </span>
-              </motion.div>
-            )}
-            
-            {stats.todaySessions === 0 && (
-              <div className="rounded-xl border border-dashed border-[var(--border)]/50 p-4 text-sm text-[var(--muted)]">
-                No sessions yet today. Start a timer to grow your garden.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Top Tasks */}
-        <div>
-          <h2 className="text-lg font-semibold text-[var(--foreground)]">
-            Focus Leaders
-          </h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            Tasks with the most earned Focus Points.
-          </p>
-          <div className="mt-4 space-y-3">
-            {topTasks.map((task, index) => {
-              const goal = task.focusMinutesGoal;
-              const progress = goal && goal > 0 
-                ? Math.min(Math.round((task.earnedPoints / goal) * 100), 100)
-                : 0;
-              
-              return (
-                <motion.div
-                  key={task._id}
-                  initial={{ opacity: 0, x: 10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: index * 0.1 }}
-                  className="rounded-xl bg-[var(--surface-muted)]/40 p-3"
-                >
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="font-medium text-[var(--foreground)]">
-                      {task.title}
-                    </span>
-                    <span className="font-semibold text-[var(--focus)]">
-                      {task.earnedPoints} FP
-                    </span>
-                  </div>
-                  {goal && goal > 0 && (
-                    <div className="mt-2">
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface)]/60">
-                        <motion.div
-                          className="h-full rounded-full bg-[var(--focus)]"
-                          initial={{ width: 0 }}
-                          animate={{ width: `${progress}%` }}
-                          transition={{ duration: 0.5, delay: 0.2 + index * 0.1 }}
-                        />
-                      </div>
-                      <p className="mt-1 text-xs text-[var(--muted)]">
-                        {progress}% of {goal}m goal
-                      </p>
-                    </div>
-                  )}
-                </motion.div>
-              );
-            })}
-
-            {topTasks.length === 0 && (
-              <div className="rounded-xl border border-dashed border-[var(--border)]/50 p-4 text-sm text-[var(--muted)]">
-                Complete focus sessions to see your top tasks here.
-              </div>
-            )}
-          </div>
-        </div>
+      <section>
+        <FocusHistoryManager
+          title="History And Corrections"
+          subtitle="Edit past sessions directly here so your dashboard stays accurate and useful."
+        />
       </section>
     </div>
   );
